@@ -42,6 +42,7 @@ interface ProjectsTableProps {
   onToggle: (project: Project) => void
   onDelete: (project: Project) => void
   onModels?: (project: Project) => void
+  onUsage?: (project: Project) => void
 }
 
 export function ProjectsTable(props: ProjectsTableProps) {
@@ -123,6 +124,15 @@ export function ProjectsTable(props: ProjectsTableProps) {
         size: 170,
         cell: ({ row }) => (
           <div className='flex items-center justify-end gap-1'>
+            {props.onUsage && (
+              <Button
+                variant='ghost'
+                size='sm'
+                onClick={() => props.onUsage?.(row.original)}
+              >
+                {t('Project usage records')}
+              </Button>
+            )}
             {props.onModels && (
               <Button
                 variant='ghost'

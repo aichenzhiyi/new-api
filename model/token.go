@@ -12,6 +12,7 @@ import (
 )
 
 type Token struct {
+	ProjectId          int            `json:"project_id" gorm:"not null;default:0;index;comment:凭证所属项目，0为历史或个人未归属凭证"`
 	Id                 int            `json:"id"`
 	UserId             int            `json:"user_id" gorm:"index"`
 	Key                string         `json:"key" gorm:"type:varchar(128);uniqueIndex"`
@@ -110,7 +111,11 @@ func (token *Token) GetIpLimits() []string {
 func GetAllUserTokens(userId int, startIdx int, num int) ([]*Token, error) {
 	var tokens []*Token
 	var err error
-	err = DB.Where("user_id = ?", userId).Order("id desc").Limit(num).Offset(startIdx).Find(&tokens).Error
+	query, err := tokenAccessScope(DB, userId)
+	if err != nil {
+		return nil, err
+	}
+	err = query.Order("id desc").Limit(num).Offset(startIdx).Find(&tokens).Error
 	return tokens, err
 }
 
@@ -187,7 +192,10 @@ func SearchUserTokens(userId int, keyword string, token string, offset int, limi
 		}
 	}
 
-	baseQuery := DB.Model(&Token{}).Where("user_id = ?", userId)
+	baseQuery, err := tokenAccessScope(DB, userId)
+	if err != nil {
+		return nil, 0, err
+	}
 
 	// 非空才加 LIKE 条件，空则跳过（不过滤该字段）
 	if keyword != "" {
@@ -265,9 +273,13 @@ func GetTokenByIds(id int, userId int) (*Token, error) {
 	if id == 0 || userId == 0 {
 		return nil, common.NewMessage("Token ID or user ID is empty")
 	}
-	token := Token{Id: id, UserId: userId}
+	token := Token{Id: id}
 	var err error = nil
-	err = DB.First(&token, "id = ? and user_id = ?", id, userId).Error
+	query, err := tokenAccessScope(DB, userId)
+	if err != nil {
+		return nil, err
+	}
+	err = query.Where("id = ?", id).First(&token).Error
 	return &token, err
 }
 
@@ -291,7 +303,7 @@ func GetTokenByKey(key string, fromDB bool) (token *Token, err error) {
 		// Don't return error - fall through to DB
 	}
 	token = &Token{}
-	if err = DB.Where(commonKeyCol+" = ?", key).First(token).Error; err != nil {
+	if err = DB.Where(map[string]any{"key": key}).First(token).Error; err != nil {
 		return nil, err
 	}
 	if common.RedisEnabled {
@@ -316,9 +328,13 @@ func (token *Token) Update() (err error) {
 	if cacheErr := invalidateTokenCacheForMutation(token.Key); cacheErr != nil {
 		common.SysLog(common.LogText("failed to invalidate token cache before update: %s", cacheErr.Error()))
 	}
-	return DB.Model(token).Select("name", "status", "expired_time", "remain_quota", "unlimited_quota",
+	return token.updateWithDB(DB)
+}
+
+func (token *Token) updateWithDB(db *gorm.DB) error {
+	return db.Model(token).Select("name", "status", "expired_time", "remain_quota", "unlimited_quota",
 		"model_limits_enabled", "model_limits", "allow_ips", "group", "cross_group_retry", "auto_groups",
-		"allow_user_quota_query").Updates(token).Error
+		"allow_user_quota_query", "project_id").Updates(token).Error
 }
 
 func (token *Token) SelectUpdate() (err error) {
@@ -477,8 +493,12 @@ func BatchDeleteTokens(ids []int, userId int) (int, error) {
 
 func GetTokenKeysByIds(ids []int, userId int) ([]Token, error) {
 	var tokens []Token
-	err := DB.Select("id", commonKeyCol).
-		Where("user_id = ? AND id IN (?)", userId, ids).
+	query, err := tokenAccessScope(DB, userId)
+	if err != nil {
+		return nil, err
+	}
+	err = query.Select("id", "key").
+		Where("id IN (?)", ids).
 		Find(&tokens).Error
 	return tokens, err
 }

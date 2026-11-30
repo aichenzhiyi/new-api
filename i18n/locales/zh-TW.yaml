@@ -2,6 +2,8 @@
 # 中文（繁體）翻譯檔案
 
 # Errors returned to AI clients
+project.credential_unavailable: "專案呼叫憑證無法使用"
+project.model_unavailable: "目前專案無權呼叫此模型"
 common.database_error: "資料庫出錯，請聯繫管理員"
 auth.user_banned: "使用者已被封禁"
 token.get_info_failed: "獲取令牌資訊失敗，請稍後重試"

@@ -27,6 +27,7 @@ import { useAuthStore } from '@/stores/auth-store'
 
 import { Projects } from '..'
 import { ProjectFormDialog } from '../components/project-form-dialog'
+import { ProjectUsage } from '../components/project-usage'
 import { projectFormSchema } from '../lib/project-form'
 import type { Project } from '../types'
 
@@ -82,6 +83,76 @@ afterEach(() => {
 })
 
 describe('project management', () => {
+  it('displays original token quantities and route attribution in project usage', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue({
+      data: {
+        success: true,
+        data: {
+          total: 1,
+          items: [
+            {
+              id: 1,
+              created_at: 1795600000,
+              model_name: 'qwen-test',
+              project_name: 'Assistant',
+              department_name: 'Sales',
+              token_name: 'project key',
+              channel_id: 42,
+              supplier_account_name: 'Purchase A',
+              prompt_tokens: 100,
+              completion_tokens: 200,
+              is_stream: true,
+              type: 2,
+              usage_source: 'upstream',
+              request_id: 'request-1',
+              upstream_request_id: 'upstream-1',
+            },
+          ],
+        },
+      },
+    })
+    renderProjectPage(<ProjectUsage projectId={7} />, 1)
+    const row = await screen.findByRole('row', { name: /qwen-test/ })
+    for (const value of [
+      'Assistant',
+      'Sales',
+      'project key',
+      'Purchase A',
+      '100',
+      '200',
+      'Upstream reported',
+      'request-1',
+      'upstream-1',
+    ]) {
+      expect(within(row).getByText(value, { exact: true })).toBeVisible()
+    }
+  })
+  it('project usage queries the selected project and handles empty records', async () => {
+    const get = vi.spyOn(api, 'get').mockResolvedValue({
+      data: { success: true, data: { items: [], total: 0 } },
+    })
+    renderProjectPage(<ProjectUsage projectId={7} />, 1)
+    expect(
+      await screen.findByText('No project usage records')
+    ).toBeInTheDocument()
+    expect(get).toHaveBeenCalledWith('/api/projects/7/usage-logs', {
+      params: { p: 1, page_size: 10 },
+    })
+  })
+
+  it('project usage offers retry when the request fails', async () => {
+    vi.spyOn(api, 'get')
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({
+        data: { success: true, data: { items: [], total: 0 } },
+      })
+    renderProjectPage(<ProjectUsage projectId={7} />, 1)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Retry' }))
+    expect(
+      await screen.findByText('No project usage records')
+    ).toBeInTheDocument()
+  })
   it('project managers see their scoped list and cannot create projects or change departments', async () => {
     const get = vi.spyOn(api, 'get').mockImplementation(async (url) => ({
       data: {

@@ -71,6 +71,15 @@ func deleteProjectForUser(userId, id int) (*Project, error) {
 		if members > 0 {
 			return common.NewMessage("Remove project account assignments before deleting the project")
 		}
+		if tx.Migrator().HasTable(&Token{}) {
+			var credentials []Token
+			if err := lockForUpdate(tx).Select("id").Where("project_id = ?", id).Limit(1).Find(&credentials).Error; err != nil {
+				return err
+			}
+			if len(credentials) > 0 {
+				return common.NewMessage("Remove project credential assignments before deleting the project")
+			}
+		}
 		if tx.Migrator().HasTable(&EnterpriseModelProject{}) {
 			// Use a current read after locking the project. MySQL repeatable-read
 			// snapshots may predate a profile assignment that held this row lock.

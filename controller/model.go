@@ -9,6 +9,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/relay"
@@ -23,6 +24,7 @@ import (
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
+	hosttypes "github.com/QuantumNous/new-api/types"
 	"github.com/gin-gonic/gin"
 	"github.com/samber/lo"
 )
@@ -277,6 +279,20 @@ func ListModels(c *gin.Context, modelType int) {
 		userModelNames = append(userModelNames, modelName)
 	}
 
+	if snapshot, ok := common.GetContextKeyType[hosttypes.RequestAttribution](c, constant.ContextKeyRequestAttribution); ok && snapshot.ProjectId > 0 {
+		allowed, err := model.ProjectModelAccess(snapshot.ProjectId, userModelNames)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": common.TranslateMessage(c, i18n.MsgProjectModelUnavailable)})
+			return
+		}
+		filtered := make([]string, 0, len(userModelNames))
+		for _, name := range userModelNames {
+			if allowed[name] {
+				filtered = append(filtered, name)
+			}
+		}
+		userModelNames = filtered
+	}
 	ownerByModel := map[string]string{}
 	if len(ownerGroups) > 0 {
 		ownerByModel = getPreferredModelOwners(userModelNames, ownerGroups)
@@ -362,6 +378,13 @@ func EnabledListModels(c *gin.Context) {
 
 func RetrieveModel(c *gin.Context, modelType int) {
 	modelId := c.Param("model")
+	if snapshot, ok := common.GetContextKeyType[hosttypes.RequestAttribution](c, constant.ContextKeyRequestAttribution); ok && snapshot.ProjectId > 0 {
+		allowed, err := model.ProjectModelAllowed(snapshot.ProjectId, modelId)
+		if err != nil || !allowed {
+			c.JSON(http.StatusNotFound, gin.H{"error": gin.H{"message": common.TranslateMessage(c, i18n.MsgProjectModelUnavailable), "type": "invalid_request_error", "code": "model_not_found"}})
+			return
+		}
+	}
 	if aiModel, ok := openAIModelsMap[modelId]; ok {
 		switch modelType {
 		case constant.ChannelTypeAnthropic:

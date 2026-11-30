@@ -1,5 +1,7 @@
 package model
 
+import "github.com/gin-gonic/gin"
+
 type Midjourney struct {
 	Id          int    `json:"id"`
 	Code        int    `json:"code"`
@@ -24,8 +26,10 @@ type Midjourney struct {
 	Buttons     string `json:"buttons"`
 	Properties  string `json:"properties"`
 
-	TokenId          int `json:"-" gorm:"default:0"`
-	BillingChannelId int `json:"-" gorm:"default:0"`
+	TokenId          int    `json:"-" gorm:"default:0"`
+	BillingChannelId int    `json:"-" gorm:"default:0"`
+	AttributionData  string `json:"-" gorm:"type:text;comment:提交请求的项目及采购账户归属快照JSON，历史为空"`
+	RequestId        string `json:"-" gorm:"size:64;not null;default:'';comment:提交请求标识，供异步结算关联"`
 }
 
 // TaskQueryParams 用于包含所有搜索条件的结构体，可以根据需求添加更多字段
@@ -127,24 +131,33 @@ func GetByOnlyMJId(mjId string) *Midjourney {
 	return mj
 }
 
-func GetByMJId(userId int, mjId string) *Midjourney {
+func GetByMJId(userId int, mjId string, requests ...*gin.Context) *Midjourney {
 	var mj *Midjourney
 	var err error
 	err = DB.Where("user_id = ? and mj_id = ?", userId, mjId).First(&mj).Error
 	if err != nil {
 		return nil
 	}
+	if !MidjourneyAllowedForRequest(mj, requests...) {
+		return nil
+	}
 	return mj
 }
 
-func GetByMJIds(userId int, mjIds []string) []*Midjourney {
+func GetByMJIds(userId int, mjIds []string, requests ...*gin.Context) []*Midjourney {
 	var mj []*Midjourney
 	var err error
 	err = DB.Where("user_id = ? and mj_id in (?)", userId, mjIds).Find(&mj).Error
 	if err != nil {
 		return nil
 	}
-	return mj
+	visible := make([]*Midjourney, 0, len(mj))
+	for _, task := range mj {
+		if MidjourneyAllowedForRequest(task, requests...) {
+			visible = append(visible, task)
+		}
+	}
+	return visible
 }
 
 func GetMjByuId(id int) *Midjourney {

@@ -18,6 +18,7 @@ import (
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/setting"
+	"github.com/QuantumNous/new-api/types"
 
 	"github.com/gin-gonic/gin"
 )
@@ -38,6 +39,13 @@ func PrepareMidjourneyTaskBilling(relayInfo *relaycommon.RelayInfo, task *model.
 	task.Quota = 0
 	task.TokenId = 0
 	task.BillingChannelId = 0
+	if relayInfo != nil && relayInfo.Attribution.AttributionVersion > 0 {
+		data, err := common.Marshal(relayInfo.Attribution)
+		if err != nil {
+			return false, err
+		}
+		task.AttributionData, task.RequestId = string(data), relayInfo.RequestId
+	}
 	if !shouldBill {
 		return false, nil
 	}
@@ -50,7 +58,6 @@ func PrepareMidjourneyTaskBilling(relayInfo *relaycommon.RelayInfo, task *model.
 	if relayInfo.BillingSource == BillingSourceSubscription {
 		return false, errors.New("legacy Midjourney billing does not support subscriptions")
 	}
-
 	task.Quota = quota
 	task.BillingChannelId = task.ChannelId
 	if relayInfo.ChannelMeta != nil && relayInfo.ChannelId > 0 {
@@ -119,14 +126,22 @@ func RefundMidjourneyQuota(ctx context.Context, task *model.Midjourney, reason s
 	other := model.NewLogOther()
 	other.SetPublic("task_id", task.MjId)
 	other.SetPublic("reason", reason)
+	var attribution types.RequestAttribution
+	if task.AttributionData != "" {
+		if err := common.UnmarshalJsonStr(task.AttributionData, &attribution); err != nil {
+			logger.LogError(ctx, "invalid Midjourney attribution snapshot")
+		}
+	}
 	model.RecordTaskBillingLog(model.RecordTaskBillingLogParams{
-		UserId:    task.UserId,
-		LogType:   model.LogTypeRefund,
-		ChannelId: billingChannelId,
-		ModelName: CovertMjpActionToModelName(task.Action),
-		Quota:     quota,
-		TokenId:   task.TokenId,
-		Other:     other,
+		Attribution: attribution,
+		RequestId:   task.RequestId,
+		UserId:      task.UserId,
+		LogType:     model.LogTypeRefund,
+		ChannelId:   billingChannelId,
+		ModelName:   CovertMjpActionToModelName(task.Action),
+		Quota:       quota,
+		TokenId:     task.TokenId,
+		Other:       other,
 	})
 
 	task.Quota = 0

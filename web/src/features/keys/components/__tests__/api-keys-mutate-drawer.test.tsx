@@ -16,7 +16,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
 import type { ApiKey } from '../../types'
@@ -52,6 +59,13 @@ let renderedDrawer: RenderedDrawer | null = null
 function installApiFixtures(createdPayloads: Array<Record<string, unknown>>) {
   apiClient.get = async (url) => {
     switch (url) {
+      case '/api/projects':
+        return {
+          data: {
+            success: true,
+            data: [{ id: 7, name: 'Assistant', code: 'P7', enabled: true }],
+          },
+        }
       case '/api/status':
         return { data: { data: { default_use_auto_group: true } } }
       case '/api/user/models':
@@ -86,7 +100,7 @@ function installApiFixtures(createdPayloads: Array<Record<string, unknown>>) {
   }
 }
 
-async function renderCreateDrawer(): Promise<void> {
+async function renderCreateDrawer(currentRow?: ApiKey): Promise<void> {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -127,7 +141,11 @@ async function renderCreateDrawer(): Promise<void> {
     <QueryClientProvider client={queryClient}>
       <I18nextProvider i18n={i18n}>
         <ApiKeysProvider>
-          <ApiKeysMutateDrawer open onOpenChange={() => undefined} />
+          <ApiKeysMutateDrawer
+            open
+            currentRow={currentRow}
+            onOpenChange={() => undefined}
+          />
         </ApiKeysProvider>
       </I18nextProvider>
     </QueryClientProvider>
@@ -206,6 +224,28 @@ afterEach(() => {
 })
 
 describe('API keys mutate drawer Auto group integration', () => {
+  test('submits the selected project without changing the routing group', async () => {
+    const createdPayloads: Array<Record<string, unknown>> = []
+    installApiFixtures(createdPayloads)
+    await renderCreateDrawer()
+    changeInput(getControlByLabel('Name'), 'project-service')
+    fireEvent.change(screen.getByLabelText('Credential project'), {
+      target: { value: '7' },
+    })
+    fireEvent.click(findButton('Advanced Settings', true))
+    const walletSwitch = await screen.findByRole('switch', {
+      name: 'Allow querying user quota',
+    })
+    expect(walletSwitch).toHaveAttribute('aria-disabled', 'true')
+    expect(walletSwitch).not.toBeChecked()
+    fireEvent.click(findButton('Save changes', true))
+    await waitFor(() => expect(createdPayloads).toHaveLength(1))
+    expect(createdPayloads[0]).toMatchObject({
+      project_id: 7,
+      group: 'auto',
+      allow_user_quota_query: false,
+    })
+  })
   test('inherits the root Auto order and sends an empty override for every batch-created key', async () => {
     const createdPayloads: Array<Record<string, unknown>> = []
     installApiFixtures(createdPayloads)
@@ -405,6 +445,110 @@ describe('API key expiry across editing sessions', () => {
 })
 
 describe('API keys mutate drawer user quota query switch', () => {
+  test('rotation requires confirmation and target-bound verification, retains errors for retry', async () => {
+    installApiFixtures([])
+    const key: ApiKey = {
+      id: 7,
+      project_id: 7,
+      name: 'project key',
+      key: '',
+      status: 1,
+      remain_quota: 0,
+      used_quota: 0,
+      unlimited_quota: true,
+      expired_time: -1,
+      created_time: 1,
+      accessed_time: 0,
+      group: 'default',
+      auto_groups: [],
+      cross_group_retry: false,
+      model_limits_enabled: false,
+      model_limits: '',
+      allow_ips: '',
+      allow_user_quota_query: false,
+    }
+    const getFixture = apiClient.get
+    vi.spyOn(apiClient, 'get').mockImplementation(async (url) => {
+      if (url === '/api/token/7') return { data: { success: true, data: key } }
+      if (url === '/api/verify/methods') {
+        return {
+          data: {
+            success: true,
+            data: {
+              scope: 'api_token.rotate',
+              methods: [{ method: '2fa', available: true }],
+              oauth_providers: [],
+              password_encryption_enabled: false,
+            },
+          },
+        }
+      }
+      return getFixture(url)
+    })
+    let rotations = 0
+    const post = vi.spyOn(api, 'post').mockImplementation(async (url) => {
+      if (url === '/api/verify') {
+        return {
+          data: {
+            success: true,
+            data: {
+              scope: 'api_token.rotate',
+              proof_token: 'rotation-proof',
+              method: '2fa',
+              expires_at: Math.floor(Date.now() / 1000) + 60,
+            },
+          },
+        }
+      }
+      expect(url).toBe('/api/token/7/rotate')
+      rotations++
+      return {
+        data:
+          rotations === 1
+            ? { success: false, message: 'Please try again later.' }
+            : { success: true },
+      }
+    })
+    await renderCreateDrawer(key)
+    fireEvent.click(screen.getByRole('button', { name: 'Rotate API key' }))
+    let confirmation = await screen.findByRole('alertdialog')
+    fireEvent.click(
+      within(confirmation).getByRole('button', { name: 'Cancel' })
+    )
+    expect(rotations).toBe(0)
+    fireEvent.click(screen.getByRole('button', { name: 'Rotate API key' }))
+    confirmation = await screen.findByRole('alertdialog')
+    for (let i = 0; i < 2; i++) {
+      fireEvent.click(
+        within(confirmation).getByRole('button', { name: 'Rotate API key' })
+      )
+      expect(rotations).toBe(i)
+      const code = await screen.findByLabelText(
+        'Authenticator code or backup code'
+      )
+      fireEvent.input(code, { target: { value: '123456' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Verify' }))
+      await waitFor(() => expect(rotations).toBe(i + 1))
+      if (i === 0) {
+        await waitFor(() =>
+          expect(
+            within(confirmation).getByRole('button', { name: 'Rotate API key' })
+          ).toBeEnabled()
+        )
+      }
+    }
+    await waitFor(() =>
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    )
+    expect(post).toHaveBeenCalledWith(
+      '/api/token/7/rotate',
+      undefined,
+      expect.objectContaining({
+        headers: { 'X-Security-Proof': 'rotation-proof' },
+        singleUseAuthorization: true,
+      })
+    )
+  })
   test('sends false for a new key after the switch, which starts on, is turned off', async () => {
     const createdPayloads: Array<Record<string, unknown>> = []
     installApiFixtures(createdPayloads)

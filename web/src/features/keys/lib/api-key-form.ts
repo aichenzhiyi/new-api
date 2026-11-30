@@ -34,6 +34,7 @@ export function getApiKeyFormSchema(t: TFunction, maxAutoGroups = 5) {
 
   return z
     .object({
+      project_id: z.number().int().min(0).optional(),
       name: z.string().min(1, t('Please enter a name')),
       remain_quota_dollars: z.number().optional(),
       expired_time: z.date().nullable(),
@@ -105,6 +106,7 @@ export type ApiKeyFormValues = z.infer<ReturnType<typeof getApiKeyFormSchema>>
 // ============================================================================
 
 export const API_KEY_FORM_DEFAULT_VALUES: ApiKeyFormValues = {
+  project_id: 0,
   name: '',
   remain_quota_dollars: 10,
   expired_time: null,
@@ -143,6 +145,7 @@ export function transformFormDataToPayload(
 ): ApiKeyFormData {
   return {
     name: data.name,
+    project_id: data.project_id,
     remain_quota: data.unlimited_quota
       ? 0
       : parseQuotaFromDollars(data.remain_quota_dollars || 0),
@@ -153,7 +156,8 @@ export function transformFormDataToPayload(
     model_limits_enabled: data.model_limits.length > 0,
     model_limits: data.model_limits.join(','),
     allow_ips: data.allow_ips || '',
-    allow_user_quota_query: data.allow_user_quota_query,
+    allow_user_quota_query:
+      (data.project_id ?? 0) > 0 ? false : data.allow_user_quota_query,
     group: data.group || '',
     auto_groups:
       data.group === 'auto' && data.auto_groups_mode === 'custom'
@@ -180,6 +184,7 @@ export function transformApiKeyToFormDefaults(
 
   return {
     name: apiKey.name,
+    project_id: apiKey.project_id ?? 0,
     remain_quota_dollars: apiKey.unlimited_quota
       ? 0
       : quotaUnitsToDollars(apiKey.remain_quota),

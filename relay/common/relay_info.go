@@ -82,6 +82,7 @@ type TokenCountMeta struct {
 }
 
 type RelayInfo struct {
+	Attribution       hosttypes.RequestAttribution
 	TokenId           int
 	TokenKey          string
 	TokenGroup        string
@@ -279,6 +280,7 @@ func (info *RelayInfo) RequestedImageCount() int {
 }
 
 func (info *RelayInfo) InitChannelMeta(c *gin.Context) {
+	info.Attribution, _ = common.GetContextKeyType[hosttypes.RequestAttribution](c, constant.ContextKeyRequestAttribution)
 	info.ResponseModel = nil
 	info.FinalRequestRelayFormat = ""
 	info.RequestConversionChain = nil
@@ -634,7 +636,9 @@ func genBaseRelayInfo(c *gin.Context, request dto.Request) *RelayInfo {
 	}
 	reasoningEffort := reasoningEffortFromRequest(request)
 	originModelName := common.GetContextKeyString(c, constant.ContextKeyOriginalModel)
+	attribution, _ := common.GetContextKeyType[hosttypes.RequestAttribution](c, constant.ContextKeyRequestAttribution)
 	info := &RelayInfo{
+		Attribution:     attribution,
 		Request:         request,
 		ReasoningEffort: reasoningEffort,
 

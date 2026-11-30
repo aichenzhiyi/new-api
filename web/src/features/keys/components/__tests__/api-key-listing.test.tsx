@@ -306,6 +306,14 @@ function KeysPage() {
 async function renderKeysPage(status = 1, overrides: Partial<ApiKey> = {}) {
   let currentKey = { ...key, status, ...overrides }
   vi.mocked(api.get).mockImplementation(async (url) => {
+    if (url === '/api/projects') {
+      return {
+        data: {
+          success: true,
+          data: [{ id: 1, code: 'VGS', name: 'VGS-视频基因系统' }],
+        },
+      }
+    }
     if (url.startsWith('/api/token/')) {
       return {
         data: { success: true, data: { items: [currentKey], total: 1 } },
@@ -348,6 +356,28 @@ async function renderKeysPage(status = 1, overrides: Partial<ApiKey> = {}) {
   await screen.findByText(currentKey.name)
   return { post, put }
 }
+
+it('shows the project code and name directly after the routing group', async () => {
+  await renderKeysPage(1, { project_id: 1 })
+  expect(
+    await screen.findByRole('cell', { name: 'VGS（VGS-视频基因系统）' })
+  ).toBeVisible()
+  const headers = screen.getAllByRole('columnheader')
+  const groupIndex = headers.findIndex(
+    (header) => header.textContent === 'Group'
+  )
+  expect(headers[groupIndex + 1]).toHaveTextContent('Credential project')
+  expect(screen.queryByRole('cell', { name: '#1' })).not.toBeInTheDocument()
+})
+
+it('keeps unassigned keys distinct from projects whose metadata is unavailable', async () => {
+  await renderKeysPage(1, { project_id: 999 })
+  expect(await screen.findByRole('cell', { name: 'Unknown' })).toBeVisible()
+  expect(screen.queryByRole('cell', { name: '#999' })).not.toBeInTheDocument()
+  expect(
+    screen.queryByText('Unassigned (personal or legacy)')
+  ).not.toBeInTheDocument()
+})
 
 it('combines creation and last use while keeping expiry, models and IP restrictions separate', async () => {
   await renderKeysPage()

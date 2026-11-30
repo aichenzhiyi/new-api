@@ -23,6 +23,7 @@ import { z } from 'zod'
 // ============================================================================
 
 export const apiKeySchema = z.object({
+  project_id: z.number().optional(),
   id: z.number(),
   name: z.string(),
   key: z.string(),
@@ -85,6 +86,7 @@ export interface SearchApiKeysParams {
 }
 
 export interface ApiKeyFormData {
+  project_id?: number
   name: string
   remain_quota: number
   expired_time: number

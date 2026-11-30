@@ -34,6 +34,7 @@ export type SecurityProofScope =
   | 'access_token.generate'
   | 'access_token.update'
   | 'access_token.revoke'
+  | 'api_token.rotate'
   | 'account.binding.bind'
   | 'account.binding.unbind'
   | 'account.password.set'
@@ -52,6 +53,7 @@ export type AdminUserManageAction = 'disable' | 'enable' | 'promote' | 'demote'
 
 export type VerificationOperation =
   | { scope: 'channel.key.read'; context: { channel_id: number } }
+  | { scope: 'api_token.rotate'; context: { token_id: number } }
   | {
       scope: 'account.binding.bind'
       context: { provider: string; email?: string; code?: string }
@@ -97,6 +99,7 @@ export type VerificationOperation =
         | 'access_token.generate'
         | 'access_token.update'
         | 'access_token.revoke'
+        | 'api_token.rotate'
         | `admin.user.${string}`
       >
       context?: Record<string, never>

@@ -32,6 +32,17 @@ import type {
 // API Key Management
 // ============================================================================
 
+export async function rotateApiKey(
+  id: number,
+  proof: string
+): Promise<ApiResponse> {
+  const res = await api.post(`/api/token/${id}/rotate`, undefined, {
+    headers: { 'X-Security-Proof': proof },
+    singleUseAuthorization: true,
+  })
+  return res.data
+}
+
 // Get paginated API keys list
 export async function getApiKeys(
   params: GetApiKeysParams = {}

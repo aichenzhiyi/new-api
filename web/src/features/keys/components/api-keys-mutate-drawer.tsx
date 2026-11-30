@@ -24,6 +24,7 @@ import { useForm, type SubmitErrorHandler } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { DateTimePicker } from '@/components/datetime-picker'
 import {
   SideDrawerSection,
@@ -34,6 +35,7 @@ import {
   sideDrawerHeaderClassName,
   sideDrawerSwitchItemClassName,
 } from '@/components/drawer-layout'
+import { ErrorState } from '@/components/error-state'
 import { MultiSelect } from '@/components/multi-select'
 import { Button } from '@/components/ui/button'
 import {
@@ -51,6 +53,7 @@ import {
   FormMessage,
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import {
   Sheet,
   SheetClose,
@@ -62,6 +65,11 @@ import {
 } from '@/components/ui/sheet'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
+import {
+  SecureVerificationDialog,
+  useSecureVerification,
+} from '@/features/auth/secure-verification'
+import { getProjects, projectsQueryKey } from '@/features/projects/api'
 import { RelatedPolicyLink } from '@/features/system-settings/request-policies/related-policy-link'
 import { useStatus } from '@/hooks/use-status'
 import { getUserModels, getUserGroups } from '@/lib/api'
@@ -72,12 +80,14 @@ import {
   translateServerText,
 } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
+import { useAuthStore } from '@/stores/auth-store'
 
 import {
   createApiKey,
   updateApiKey,
   getApiKey,
   getTokenAutoGroups,
+  rotateApiKey,
 } from '../api'
 import { ERROR_MESSAGES, SUCCESS_MESSAGES } from '../constants'
 import {
@@ -112,6 +122,14 @@ export function ApiKeysMutateDrawer({
   const { triggerRefresh } = useApiKeys()
   const { status, loading: statusLoading } = useStatus()
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [rotateOpen, setRotateOpen] = useState(false)
+  const verification = useSecureVerification()
+  const actorId = useAuthStore((state) => state.auth.user?.id)
+  const projectsQuery = useQuery({
+    queryKey: [...projectsQueryKey, actorId],
+    queryFn: getProjects,
+    enabled: open,
+  })
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [initializedTarget, setInitializedTarget] = useState<string | null>(
     null
@@ -266,8 +284,10 @@ export function ApiKeysMutateDrawer({
 
   const formTarget =
     isUpdate && currentRow ? `update:${currentRow.id}` : 'create'
-  const isFormInitialized = initializedTarget === formTarget
+  const isFormInitialized =
+    initializedTarget === formTarget && projectsQuery.isSuccess
   const selectedGroup = form.watch('group')
+  const selectedProject = form.watch('project_id') ?? 0
 
   // Correct group after groups load: if the form value is not in available groups, fall back
   useEffect(() => {
@@ -386,6 +406,9 @@ export function ApiKeysMutateDrawer({
           </SheetDescription>
         </SheetHeader>
         <Form {...form}>
+          {projectsQuery.isError && (
+            <ErrorState onRetry={() => void projectsQuery.refetch()} />
+          )}
           <form
             id='api-key-form'
             onSubmit={form.handleSubmit(onSubmit, onInvalid)}
@@ -400,6 +423,56 @@ export function ApiKeysMutateDrawer({
                 icon={<KeyRound className='size-4' />}
                 iconTone='info'
               />
+              <FormField
+                control={form.control}
+                name='project_id'
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{t('Credential project')}</FormLabel>
+                    <FormControl>
+                      <NativeSelect
+                        {...field}
+                        value={field.value ?? 0}
+                        onChange={(event) =>
+                          field.onChange(Number(event.target.value))
+                        }
+                        className='w-full'
+                      >
+                        <NativeSelectOption value={0}>
+                          {t('Unassigned (personal or legacy)')}
+                        </NativeSelectOption>
+                        {projectsQuery.data?.map((project) => (
+                          <NativeSelectOption
+                            key={project.id}
+                            value={project.id}
+                            disabled={
+                              !project.enabled &&
+                              project.id !== currentRow?.project_id
+                            }
+                          >
+                            {project.name} ({project.code})
+                          </NativeSelectOption>
+                        ))}
+                      </NativeSelect>
+                    </FormControl>
+                    <FormDescription>
+                      {t(
+                        'New requests use the selected project. Existing usage keeps its original ownership.'
+                      )}
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              {isUpdate && currentRow && (
+                <Button
+                  type='button'
+                  variant='outline'
+                  onClick={() => setRotateOpen(true)}
+                >
+                  {t('Rotate API key')}
+                </Button>
+              )}
               <FormField
                 control={form.control}
                 name='name'
@@ -758,15 +831,22 @@ export function ApiKeysMutateDrawer({
                               {t('Allow querying user quota')}
                             </FormLabel>
                             <FormDescription className='text-xs'>
-                              {t(
-                                "When enabled, this API key can be used to check your account's remaining and used quota."
-                              )}
+                              {selectedProject > 0
+                                ? t(
+                                    'Project credentials cannot query the funding account wallet.'
+                                  )
+                                : t(
+                                    "When enabled, this API key can be used to check your account's remaining and used quota."
+                                  )}
                             </FormDescription>
                           </div>
                           <FormControl>
                             <Switch
-                              checked={field.value}
+                              checked={
+                                selectedProject > 0 ? false : field.value
+                              }
                               onCheckedChange={field.onChange}
+                              disabled={selectedProject > 0}
                             />
                           </FormControl>
                         </FormItem>
@@ -794,6 +874,42 @@ export function ApiKeysMutateDrawer({
           </Button>
         </SheetFooter>
       </SheetContent>
+      <ConfirmDialog
+        open={rotateOpen}
+        onOpenChange={(value) => {
+          if (!isSubmitting) setRotateOpen(value)
+        }}
+        title={t('Rotate API key')}
+        desc={t(
+          'The old API key will stop working. Retrieve the new key after rotation and update your clients.'
+        )}
+        confirmText={t('Rotate API key')}
+        isLoading={isSubmitting}
+        handleConfirm={async () => {
+          if (!currentRow) return
+          setIsSubmitting(true)
+          try {
+            const proof = await verification.requestVerification({
+              scope: 'api_token.rotate',
+              context: { token_id: currentRow.id },
+              title: t('Rotate API key'),
+            })
+            if (!proof) return
+            requireServerSuccess(
+              await rotateApiKey(currentRow.id, proof.proof_token)
+            )
+            toast.success(t('API key rotated'))
+            setRotateOpen(false)
+            triggerRefresh()
+            onOpenChange(false)
+          } catch (error) {
+            handleServerError(error)
+          } finally {
+            setIsSubmitting(false)
+          }
+        }}
+      />
+      <SecureVerificationDialog {...verification.dialogProps} />
     </Sheet>
   )
 }

@@ -521,6 +521,13 @@ func TokenAuthReadOnly() func(c *gin.Context) {
 		c.Set("id", token.UserId)
 		c.Set("token_id", token.Id)
 		c.Set("token_key", token.Key)
+		snapshot, snapshotErr := model.ResolveTokenAttribution(token.Id, token.UserId, token.Key, true)
+		if snapshotErr != nil {
+			common.ApiErrorStatus(c, http.StatusForbidden, errors.New(common.TranslateMessage(c, i18n.MsgProjectCredentialUnavailable)))
+			c.Abort()
+			return
+		}
+		common.SetContextKey(c, constant.ContextKeyRequestAttribution, snapshot)
 		c.Next()
 	}
 }
@@ -618,6 +625,12 @@ func TokenAuth() func(c *gin.Context) {
 		}
 
 		userCache.WriteContext(c)
+		snapshot, snapshotErr := model.ResolveTokenAttribution(token.Id, token.UserId, token.Key)
+		if snapshotErr != nil {
+			abortWithOpenAiMessage(c, http.StatusForbidden, common.TranslateMessage(c, i18n.MsgProjectCredentialUnavailable), types.ErrorCodeAccessDenied)
+			return
+		}
+		common.SetContextKey(c, constant.ContextKeyRequestAttribution, snapshot)
 
 		userGroup := userCache.Group
 		tokenGroup := token.Group

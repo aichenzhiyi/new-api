@@ -461,6 +461,7 @@ const AUDIT_TEMPLATES: Record<string, string> = {
   'enterprise.access.denied': 'Denied shared model configuration access',
   'token.create': 'API token creation',
   'token.update': 'API token configuration update',
+  'token.rotate': 'Rotated API token (ID: {{id}})',
   'token.status_update': 'API token status update',
   'token.delete': 'API token deletion',
   'token.delete_batch': 'API token batch deletion',

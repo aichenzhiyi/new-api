@@ -2,6 +2,8 @@
 # 中文（简体）翻译文件
 
 # Errors returned to AI clients
+project.credential_unavailable: "项目调用凭证不可用"
+project.model_unavailable: "当前项目无权调用此模型"
 common.database_error: "数据库出错，请联系管理员"
 auth.user_banned: "用户已被封禁"
 token.get_info_failed: "获取令牌信息失败，请稍后重试"

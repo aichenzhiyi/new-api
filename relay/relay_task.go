@@ -68,7 +68,7 @@ func ResolveOriginTask(c *gin.Context, info *relaycommon.RelayInfo) *dto.TaskErr
 	}
 
 	// 查找原始任务
-	originTask, exist, err := model.GetByTaskId(info.UserId, info.OriginTaskID)
+	originTask, exist, err := model.GetByTaskId(info.UserId, info.OriginTaskID, c)
 	if err != nil {
 		return service.TaskErrorWrapper(err, "get_origin_task_failed", http.StatusInternalServerError, common.UpstreamAddresses(c)...)
 	}
@@ -100,6 +100,18 @@ func ResolveOriginTask(c *gin.Context, info *relaycommon.RelayInfo) *dto.TaskErr
 		return service.TaskErrorWrapperLocal(errors.New("the channel of the origin task is disabled"), "task_channel_disable", http.StatusBadRequest)
 	}
 	info.LockedChannel = ch
+	if info.Attribution.AttributionVersion > 0 {
+		allowed, err := model.ProjectModelAllowed(info.Attribution.ProjectId, info.OriginModelName)
+		if err != nil || !allowed {
+			return service.TaskErrorWrapperLocal(errors.New(common.TranslateMessage(c, i18n.MsgProjectModelUnavailable)), "project_model_unavailable", http.StatusForbidden)
+		}
+		snapshot, err := model.CaptureChannelAttribution(info.Attribution, ch.Id)
+		if err != nil {
+			return service.TaskErrorWrapperLocal(err, "get_channel_failed", http.StatusInternalServerError)
+		}
+		info.Attribution = snapshot
+		common.SetContextKey(c, constant.ContextKeyRequestAttribution, snapshot)
+	}
 
 	if originTask.ChannelId != info.ChannelId {
 		key, _, newAPIError := ch.GetNextEnabledKey()
@@ -506,7 +518,7 @@ func videoFetchByIDRespBodyBuilder(c *gin.Context) (respBody []byte, taskResp *d
 	}
 	userId := c.GetInt("id")
 
-	originTask, exist, err := model.GetByTaskId(userId, taskId)
+	originTask, exist, err := model.GetByTaskId(userId, taskId, c)
 	if err != nil {
 		taskResp = service.TaskErrorWrapper(err, "get_task_failed", http.StatusInternalServerError)
 		return

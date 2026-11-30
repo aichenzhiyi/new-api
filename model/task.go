@@ -13,6 +13,8 @@ import (
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	commonRelay "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/types"
+	"github.com/gin-gonic/gin"
 )
 
 type TaskStatus string
@@ -143,6 +145,10 @@ type TaskPrivateData struct {
 	// RequestPlugins is set when a request plugin instance may report the
 	// task: the task reports once, at its final state.
 	RequestPlugins *TaskRequestPlugins `json:"request_plugins,omitempty"`
+	// Keep Key first: GORM Valuer inference must not inherit the attribution
+	// struct's column defaults onto the private_data JSON column.
+	Attribution *types.RequestAttribution `json:"attribution,omitempty"`
+	RequestID   string                    `json:"request_id,omitempty"`
 }
 
 // TaskRequestPlugins is what the report of a task needs from its
@@ -238,7 +244,7 @@ func (p *TaskPrivateData) Scan(val any) error {
 }
 
 func (p TaskPrivateData) Value() (driver.Value, error) {
-	if p.Key == "" && p.UpstreamTaskID == "" && p.ResultURL == "" &&
+	if p.Attribution == nil && p.RequestID == "" && p.Key == "" && p.UpstreamTaskID == "" && p.ResultURL == "" &&
 		p.Execution == nil && p.BillingSource == "" && p.SubscriptionId == 0 &&
 		p.TokenId == 0 && p.NodeName == "" && p.BillingContext == nil &&
 		!p.ResponsesBackground && len(p.PluginState) == 0 && p.PollFailures == 0 &&
@@ -269,6 +275,11 @@ type SyncTaskQueryParams struct {
 func InitTask(platform constant.TaskPlatform, relayInfo *commonRelay.RelayInfo) *Task {
 	properties := Properties{}
 	privateData := TaskPrivateData{}
+	if relayInfo != nil && relayInfo.Attribution.AttributionVersion > 0 {
+		attribution := relayInfo.Attribution
+		privateData.Attribution = &attribution
+		privateData.RequestID = relayInfo.RequestId
+	}
 	if relayInfo != nil && relayInfo.ChannelMeta != nil {
 		// A New API channel may rotate between several gateway tokens, so the
 		// task keeps the key that submitted it and polls with the same identity.
@@ -468,7 +479,7 @@ func GetUniqueByOnlyTaskId(taskId string) (*Task, bool, error) {
 	return tasks[0], true, nil
 }
 
-func GetByTaskId(userId int, taskId string) (*Task, bool, error) {
+func GetByTaskId(userId int, taskId string, requests ...*gin.Context) (*Task, bool, error) {
 	if taskId == "" {
 		return nil, false, nil
 	}
@@ -480,10 +491,13 @@ func GetByTaskId(userId int, taskId string) (*Task, bool, error) {
 	if err != nil {
 		return nil, false, err
 	}
+	if exist && task != nil && !TaskAllowedForRequest(task, requests...) {
+		return nil, false, nil
+	}
 	return task, exist, err
 }
 
-func GetByTaskIdsForPlatforms(userID int, platforms []constant.TaskPlatform, taskIDs []string) ([]*Task, error) {
+func GetByTaskIdsForPlatforms(userID int, platforms []constant.TaskPlatform, taskIDs []string, requests ...*gin.Context) ([]*Task, error) {
 	if len(platforms) == 0 || len(taskIDs) == 0 {
 		return nil, nil
 	}
@@ -494,7 +508,13 @@ func GetByTaskIdsForPlatforms(userID int, platforms []constant.TaskPlatform, tas
 	if err != nil {
 		return nil, err
 	}
-	return tasks, nil
+	visible := make([]*Task, 0, len(tasks))
+	for _, task := range tasks {
+		if TaskAllowedForRequest(task, requests...) {
+			visible = append(visible, task)
+		}
+	}
+	return visible, nil
 }
 
 // GetTaskForProtocolObservation reloads one public task through the ownership

@@ -23,11 +23,13 @@ import { useTranslation } from 'react-i18next'
 
 import { StatusBadge } from '@/components/status-badge'
 import { Checkbox } from '@/components/ui/checkbox'
+import { getProjects, projectsQueryKey } from '@/features/projects/api'
 import { useMediaQuery } from '@/hooks'
 import { toIntlLocale } from '@/i18n/languages'
 import { getUserGroups } from '@/lib/api'
 import { getCurrencyDisplay } from '@/lib/currency'
 import { requireServerSuccess } from '@/lib/server-error-message'
+import { useAuthStore } from '@/stores/auth-store'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import { API_KEY_STATUSES } from '../constants'
@@ -73,6 +75,15 @@ export function useApiKeysColumns(now: number): ColumnDef<ApiKey>[] {
   const { meta: currency } = getCurrencyDisplay()
   const quotaUnit = currency.kind === 'tokens' ? t('Tokens') : currency.symbol
   const groupRatios = useGroupRatios()
+  const actorId = useAuthStore((state) => state.auth.user?.id)
+  const { data: projects } = useQuery({
+    queryKey: [...projectsQueryKey, actorId],
+    queryFn: getProjects,
+  })
+  const projectsById = useMemo(
+    () => new Map(projects?.map((project) => [project.id, project])),
+    [projects]
+  )
   const shouldReduceMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const justNowLabel = t('Just now')
@@ -167,6 +178,17 @@ export function useApiKeysColumns(now: number): ColumnDef<ApiKey>[] {
         meta: { mobileHidden: true },
       },
       {
+        id: 'project',
+        header: t('Credential project'),
+        accessorFn: (row) => {
+          if (!row.project_id) return t('Unassigned (personal or legacy)')
+          const project = projectsById.get(row.project_id)
+          return project ? `${project.code}（${project.name}）` : t('Unknown')
+        },
+        size: 260,
+        meta: { label: t('Credential project') },
+      },
+      {
         id: 'model_limits',
         accessorKey: 'model_limits',
         header: t('Models'),
@@ -233,6 +255,15 @@ export function useApiKeysColumns(now: number): ColumnDef<ApiKey>[] {
         meta: { pinned: 'right' as const },
       },
     ],
-    [t, quotaUnit, now, groupRatios, shouldReduceMotion, locale, justNowLabel]
+    [
+      t,
+      quotaUnit,
+      now,
+      groupRatios,
+      projectsById,
+      shouldReduceMotion,
+      locale,
+      justNowLabel,
+    ]
   )
 }

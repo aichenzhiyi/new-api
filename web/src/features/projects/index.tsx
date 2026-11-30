@@ -41,6 +41,7 @@ import {
   saveProject,
 } from './api'
 import { ProjectFormDialog } from './components/project-form-dialog'
+import { ProjectUsage } from './components/project-usage'
 import { ProjectsTable } from './components/projects-table'
 import type { Project } from './types'
 
@@ -64,6 +65,7 @@ export function Projects() {
   const [toggle, setToggle] = useState<Project | null>(null)
   const [deleting, setDeleting] = useState<Project | null>(null)
   const [modelProject, setModelProject] = useState<Project | null>(null)
+  const [usageProject, setUsageProject] = useState<Project | null>(null)
   const closeEditor = useCallback(() => setEditor(null), [])
   const openEditor = useCallback((project: Project) => setEditor(project), [])
   const openToggle = useCallback((project: Project) => setToggle(project), [])
@@ -132,6 +134,7 @@ export function Projects() {
               onToggle={openToggle}
               onDelete={openDelete}
               onModels={setModelProject}
+              onUsage={setUsageProject}
             />
           )}
         </SectionPageLayout.Content>
@@ -155,6 +158,19 @@ export function Projects() {
           contentHeight='65vh'
         >
           <EnterpriseModels projectId={modelProject.id} />
+        </Dialog>
+      )}
+      {usageProject && (
+        <Dialog
+          open
+          title={`${t('Project usage records')} · ${usageProject.name}`}
+          onOpenChange={(open) => {
+            if (!open) setUsageProject(null)
+          }}
+          contentClassName='sm:max-w-6xl'
+          contentHeight='65vh'
+        >
+          <ProjectUsage projectId={usageProject.id} />
         </Dialog>
       )}
       <ConfirmDialog

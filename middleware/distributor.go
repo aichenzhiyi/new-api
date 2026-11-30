@@ -21,6 +21,7 @@ import (
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
+	hosttypes "github.com/QuantumNous/new-api/types"
 
 	"github.com/MoeForge/moego/ojson"
 	"github.com/gin-gonic/gin"
@@ -131,7 +132,10 @@ func Distribute() func(c *gin.Context) {
 			}
 		}
 		common.SetContextKey(c, constant.ContextKeyRequestStartTime, time.Now())
-		SetupContextForSelectedChannel(c, channel, modelRequest.Model)
+		if selectionErr := SetupContextForSelectedChannel(c, channel, modelRequest.Model); channel != nil && selectionErr != nil {
+			abortWithOpenAiMessage(c, selectionErr.StatusCode, selectionErr.Error())
+			return
+		}
 		c.Next()
 		if channel != nil && c.Writer != nil && c.Writer.Status() < http.StatusBadRequest {
 			service.RecordChannelAffinity(c, channel.Id)
@@ -610,13 +614,29 @@ func getTaskOriginModelName(c *gin.Context) string {
 	}
 
 	userId := c.GetInt("id")
-	if task, exist, err := model.GetByTaskId(userId, taskId); err == nil && exist && task != nil {
+	if task, exist, err := model.GetByTaskId(userId, taskId, c); err == nil && exist && task != nil {
 		return task.Properties.OriginModelName
 	}
 	return ""
 }
 
 func SetupContextForSelectedChannel(c *gin.Context, channel *model.Channel, modelName string) *types.NewAPIError {
+	if snapshot, ok := common.GetContextKeyType[hosttypes.RequestAttribution](c, constant.ContextKeyRequestAttribution); ok {
+		allowed, err := model.ProjectModelAllowed(snapshot.ProjectId, modelName)
+		if err != nil {
+			return types.NewError(err, types.ErrorCodeGetChannelFailed, types.ErrOptionWithSkipRetry())
+		}
+		if !allowed {
+			return types.NewErrorWithStatusCode(errors.New(common.TranslateMessage(c, i18n.MsgProjectModelUnavailable)), types.ErrorCodeAccessDenied, http.StatusForbidden, types.ErrOptionWithSkipRetry())
+		}
+		if channel != nil {
+			next, err := model.CaptureChannelAttribution(snapshot, channel.Id)
+			if err != nil {
+				return types.NewError(err, types.ErrorCodeGetChannelFailed, types.ErrOptionWithSkipRetry())
+			}
+			common.SetContextKey(c, constant.ContextKeyRequestAttribution, next)
+		}
+	}
 	c.Set("original_model", modelName) // for retry
 	expectedPlugin := c.GetString("expected_task_plugin_key")
 	if channel == nil {

@@ -47,6 +47,7 @@ const TOKEN_AUDIT_OPERATIONS: Record<
     labelKey: 'Update API token',
     namedKey: 'Update API token “{{name}}”',
   },
+  'token.rotate': { labelKey: 'Rotate API key' },
   'token.status_update': {
     labelKey: 'Update API token',
     namedKey: 'Update API token “{{name}}”',
@@ -82,6 +83,10 @@ export function isAuditDetailObject(
 
 export function auditFieldLabel(key: string, t: TFunction): string {
   switch (key) {
+    case 'project_id':
+      return t('Credential project')
+    case 'previous_project_id':
+      return t('Previous credential project')
     case 'account_ref':
       return t('Procurement account reference')
     case 'contract_ref':

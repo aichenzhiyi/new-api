@@ -187,6 +187,13 @@ func taskBillingOther(task *model.Task) *model.LogOther {
 	return other
 }
 
+func taskAttribution(task *model.Task) types.RequestAttribution {
+	if task.PrivateData.Attribution != nil {
+		return *task.PrivateData.Attribution
+	}
+	return types.RequestAttribution{}
+}
+
 // setTaskImageCount publishes the billed image quantity of an image task as
 // other.image_count, the same field the HTTP image relay writes, so the log
 // detail shows one "billable image count" regardless of the serving path. The
@@ -288,14 +295,16 @@ func RefundTaskQuota(ctx context.Context, task *model.Task, reason string) bool 
 	other.SetPublic("task_id", task.TaskID)
 	other.SetPublic("reason", reason)
 	model.RecordTaskBillingLog(model.RecordTaskBillingLogParams{
-		UserId:    task.UserId,
-		LogType:   model.LogTypeRefund,
-		ChannelId: task.ChannelId,
-		ModelName: taskModelName(task),
-		Quota:     quota,
-		TokenId:   task.PrivateData.TokenId,
-		Group:     task.Group,
-		Other:     other,
+		Attribution: taskAttribution(task),
+		RequestId:   task.PrivateData.RequestID,
+		UserId:      task.UserId,
+		LogType:     model.LogTypeRefund,
+		ChannelId:   task.ChannelId,
+		ModelName:   taskModelName(task),
+		Quota:       quota,
+		TokenId:     task.PrivateData.TokenId,
+		Group:       task.Group,
+		Other:       other,
 	})
 
 	// 5. 资金退款完成后再清除持久化标记。
@@ -367,16 +376,18 @@ func RecalculateTaskQuota(ctx context.Context, task *model.Task, actualQuota int
 		attachQuotaSaturationToOther(other, clamp)
 	}
 	model.RecordTaskBillingLog(model.RecordTaskBillingLogParams{
-		UserId:    task.UserId,
-		LogType:   logType,
-		Content:   []*common.Message{reason},
-		ChannelId: task.ChannelId,
-		ModelName: taskModelName(task),
-		Quota:     logQuota,
-		TokenId:   task.PrivateData.TokenId,
-		Group:     task.Group,
-		Other:     other,
-		NodeName:  task.PrivateData.NodeName,
+		Attribution: taskAttribution(task),
+		RequestId:   task.PrivateData.RequestID,
+		UserId:      task.UserId,
+		LogType:     logType,
+		Content:     []*common.Message{reason},
+		ChannelId:   task.ChannelId,
+		ModelName:   taskModelName(task),
+		Quota:       logQuota,
+		TokenId:     task.PrivateData.TokenId,
+		Group:       task.Group,
+		Other:       other,
+		NodeName:    task.PrivateData.NodeName,
 	})
 }
 
