@@ -83,6 +83,8 @@ export function isAuditDetailObject(
 
 export function auditFieldLabel(key: string, t: TFunction): string {
   switch (key) {
+    case 'queued':
+      return t('Queued records')
     case 'project_id':
       return t('Credential project')
     case 'previous_project_id':

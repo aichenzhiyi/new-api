@@ -41,6 +41,7 @@ import {
   saveProject,
 } from './api'
 import { ProjectFormDialog } from './components/project-form-dialog'
+import { ProjectStatistics } from './components/project-statistics'
 import { ProjectUsage } from './components/project-usage'
 import { ProjectsTable } from './components/projects-table'
 import type { Project } from './types'
@@ -66,6 +67,7 @@ export function Projects() {
   const [deleting, setDeleting] = useState<Project | null>(null)
   const [modelProject, setModelProject] = useState<Project | null>(null)
   const [usageProject, setUsageProject] = useState<Project | null>(null)
+  const [statisticsOpen, setStatisticsOpen] = useState(false)
   const closeEditor = useCallback(() => setEditor(null), [])
   const openEditor = useCallback((project: Project) => setEditor(project), [])
   const openToggle = useCallback((project: Project) => setToggle(project), [])
@@ -101,16 +103,19 @@ export function Projects() {
         <SectionPageLayout.Title>
           {t('Project Management')}
         </SectionPageLayout.Title>
-        {isGlobalAdmin && (
-          <SectionPageLayout.Actions>
+        <SectionPageLayout.Actions>
+          <Button variant='outline' onClick={() => setStatisticsOpen(true)}>
+            {t('Project Token statistics')}
+          </Button>
+          {isGlobalAdmin && (
             <Button
               onClick={() => setEditor('new')}
               disabled={pending || failed || !canCreate}
             >
               {t('Create project')}
             </Button>
-          </SectionPageLayout.Actions>
-        )}
+          )}
+        </SectionPageLayout.Actions>
         <SectionPageLayout.Content>
           {failed ? (
             <ErrorState
@@ -139,6 +144,17 @@ export function Projects() {
           )}
         </SectionPageLayout.Content>
       </SectionPageLayout>
+      {statisticsOpen && (
+        <Dialog
+          open
+          title={t('Project Token statistics')}
+          onOpenChange={setStatisticsOpen}
+          contentClassName='sm:max-w-6xl'
+          contentHeight='75vh'
+        >
+          <ProjectStatistics />
+        </Dialog>
+      )}
       {editor !== null && (
         <ProjectFormDialog
           project={editor === 'new' ? undefined : editor}

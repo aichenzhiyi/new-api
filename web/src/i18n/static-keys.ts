@@ -19,6 +19,9 @@ For commercial licensing, please contact support@quantumnous.com
 // Static translation keys that don't get picked up by the t('...') regex.
 // These cover dynamic labels (e.g. constants, configs) that are passed into t at runtime.
 export const STATIC_I18N_KEYS = [
+  'Consumption records',
+  'Replayed retained usage aggregation records',
+  'Use whole-hour ranges of up to 31 days for usage statistics',
   'Denied project access (ID: {{id}})',
   'No permission to access this project',
   'Select an account department before assigning projects',

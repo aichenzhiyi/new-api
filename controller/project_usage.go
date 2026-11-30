@@ -91,3 +91,97 @@ func RotateToken(c *gin.Context) {
 	common.SetContextKey(c, constant.ContextKeyTokenAuditSucceeded, true)
 	common.ApiSuccess(c, nil)
 }
+
+// Hour-aligned half-open ranges match persisted hourly bucket semantics.
+func projectUsageRange(c *gin.Context) (int64, int64, bool) {
+	end := (common.GetTimestamp()/3600 + 1) * 3600
+	start := end - 24*3600
+	for _, field := range []struct {
+		name   string
+		target *int64
+	}{{"start_timestamp", &start}, {"end_timestamp", &end}} {
+		if raw := c.Query(field.name); raw != "" {
+			parsed, err := strconv.ParseInt(raw, 10, 64)
+			if err != nil {
+				common.ApiErrorT(c, "Invalid parameters")
+				return 0, 0, false
+			}
+			*field.target = parsed
+		}
+	}
+	if start <= 0 || start%3600 != 0 || end%3600 != 0 || end <= start || end-start > 31*86400 {
+		common.ApiErrorT(c, "Use whole-hour ranges of up to 31 days for usage statistics")
+		return 0, 0, false
+	}
+	return start, end, true
+}
+
+func GetProjectUsageStatistics(c *gin.Context) {
+	start, end, ok := projectUsageRange(c)
+	if !ok {
+		return
+	}
+	filter := model.ProjectUsageFilter{Start: start, End: end, GroupBy: c.DefaultQuery("group_by", "project")}
+	for _, field := range []struct {
+		name   string
+		target **int
+	}{{"project_id", &filter.ProjectId}, {"department_id", &filter.DepartmentId}, {"supplier_account_id", &filter.SupplierAccountId}} {
+		if raw := c.Query(field.name); raw != "" {
+			id, err := strconv.Atoi(raw)
+			if err != nil || id < 0 {
+				common.ApiErrorT(c, "Invalid parameters")
+				return
+			}
+			*field.target = &id
+		}
+	}
+	if raw := c.Param("id"); raw != "" {
+		id, err := strconv.Atoi(raw)
+		if err != nil || id < 1 {
+			common.ApiErrorT(c, "Invalid parameters")
+			return
+		}
+		if _, err := model.GetProjectForUser(c.GetInt("id"), id); err != nil {
+			writeProjectAccessDenied(c, id)
+			return
+		}
+		filter.ProjectId = &id
+	}
+	filter.ModelName = c.Query("model_name")
+	page := common.GetPageQuery(c)
+	filter.Offset, filter.Limit = page.GetStartIdx(), page.GetPageSize()
+	result, err := model.GetProjectUsageStats(c.GetInt("id"), filter)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	common.ApiSuccess(c, result)
+}
+
+func ReplayProjectUsage(c *gin.Context) {
+	_, root, err := model.ApplyProjectScope(model.DB, c.GetInt("id"))
+	if err != nil || !root {
+		writeProjectAccessDenied(c, 0)
+		return
+	}
+	start, end, ok := projectUsageRange(c)
+	if !ok {
+		return
+	}
+	after := c.Query("after")
+	if len(after) > 64 {
+		common.ApiErrorT(c, "Invalid parameters")
+		return
+	}
+	queued, next, err := model.ReplayQuotaData(c.Request.Context(), start, end, after)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	if err := model.FlushQuotaDataCache(); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	recordManageAudit(c, "project.usage.replay", map[string]any{"start_timestamp": start, "end_timestamp": end, "queued": queued})
+	common.ApiSuccess(c, gin.H{"queued": queued, "next": next})
+}

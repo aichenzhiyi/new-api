@@ -56,6 +56,8 @@ func sanitizeClickHouseLikePattern(input string) (string, error) {
 }
 
 type Log struct {
+	QuotaDataEventId         string `json:"-" gorm:"size:64;not null;default:'';index;comment:幂等聚合事件ID，历史为空"`
+	QuotaDataPayload         string `json:"-" gorm:"type:text;comment:可重放聚合参数JSON，仅在开启聚合时采集"`
 	types.RequestAttribution `gorm:"embedded"`
 	UsageSource              string `json:"usage_source" gorm:"size:32;not null;default:'';comment:用量来源标记，空为历史未采集，unknown为来源未知"`
 	Id                       int    `json:"id" gorm:"index:idx_created_at_id,priority:2;index:idx_user_id_id,priority:2"`
@@ -399,32 +401,28 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 	if log.UsageSource == "" {
 		log.UsageSource = "unknown"
 	}
-	err := createLog(log)
-	if err != nil {
-		logger.LogError(c, common.LogText("failed to record log: %s", err.Error()))
-	}
+	var quotaParams *QuotaDataLogParams
 	if common.DataExportEnabled {
 		var cacheReadTokens, cacheCreationTokens int
 		if other != nil {
 			cacheReadTokens, _ = other.public["cache_tokens"].(int)
-			// The settlement path already normalizes the cache creation total.
-			// Do not add the 5m/1h breakdown again or infer tokens from prices.
+			// Settlement already normalizes the creation total; never add its
+			// 5m/1h breakdown again or infer token quantities from prices.
 			cacheCreationTokens, _ = other.public["cache_write_tokens"].(int)
 		}
-		LogQuotaData(QuotaDataLogParams{
-			UserID:              userId,
-			Username:            username,
-			ModelName:           params.ModelName,
-			Quota:               params.Quota,
-			CreatedAt:           createdAt,
-			TokenUsed:           params.PromptTokens + params.CompletionTokens,
-			CacheReadTokens:     int64(cacheReadTokens),
-			CacheCreationTokens: int64(cacheCreationTokens),
-			UseGroup:            params.Group,
-			TokenID:             params.TokenId,
-			ChannelID:           params.ChannelId,
-			NodeName:            common.NodeName,
-		})
+		prepared, err := log.prepareQuotaData(common.NodeName, int64(cacheReadTokens), int64(cacheCreationTokens), true)
+		if err != nil {
+			logger.LogError(c, common.LogText("failed to prepare dashboard data: %s", err.Error()))
+		} else {
+			quotaParams = &prepared
+		}
+	}
+	err := createLog(log)
+	if err != nil {
+		logger.LogError(c, common.LogText("failed to record log: %s", err.Error()))
+	}
+	if quotaParams != nil {
+		LogQuotaData(*quotaParams)
 	}
 }
 
@@ -477,26 +475,25 @@ func RecordTaskBillingLog(params RecordTaskBillingLogParams) {
 	if log.UsageSource == "" {
 		log.UsageSource = "task_adjustment"
 	}
-	err := createLog(log)
-	if err != nil {
-		common.SysLog(common.LogText("failed to record task billing log: %s", err.Error()))
-	}
+	var quotaParams *QuotaDataLogParams
 	if params.LogType == LogTypeConsume && common.DataExportEnabled {
 		nodeName := params.NodeName
 		if nodeName == "" {
 			nodeName = common.NodeName
 		}
-		LogQuotaData(QuotaDataLogParams{
-			UserID:    params.UserId,
-			Username:  username,
-			ModelName: params.ModelName,
-			Quota:     params.Quota,
-			CreatedAt: createdAt,
-			UseGroup:  params.Group,
-			TokenID:   params.TokenId,
-			ChannelID: params.ChannelId,
-			NodeName:  nodeName,
-		})
+		prepared, err := log.prepareQuotaData(nodeName, 0, 0, false)
+		if err != nil {
+			common.SysError(common.LogText("failed to prepare dashboard data: %s", err.Error()))
+		} else {
+			quotaParams = &prepared
+		}
+	}
+	err := createLog(log)
+	if err != nil {
+		common.SysLog(common.LogText("failed to record task billing log: %s", err.Error()))
+	}
+	if quotaParams != nil {
+		LogQuotaData(*quotaParams)
 	}
 }
 

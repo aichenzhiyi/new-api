@@ -450,6 +450,7 @@ export function formatDuration(
  * translatable instead of being frozen to whatever language was written to DB.
  */
 const AUDIT_TEMPLATES: Record<string, string> = {
+  'project.usage.replay': 'Replayed retained usage aggregation records',
   'project.access.denied': 'Denied project access (ID: {{id}})',
   'supplier_account.create': 'Created procurement account (ID: {{id}})',
   'supplier_account.update': 'Updated procurement account (ID: {{id}})',

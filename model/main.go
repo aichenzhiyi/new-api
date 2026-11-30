@@ -355,6 +355,7 @@ func migrateDB() error {
 		&Midjourney{},
 		&TopUp{},
 		&QuotaData{},
+		&QuotaDataEvent{},
 		&Task{},
 		&TaskPlugin{},
 		&Model{},
@@ -426,6 +427,7 @@ func migrateClickHouseLogDB() error {
 		{"attribution_version", "Int32 DEFAULT 0"}, {"project_id", "Int64 DEFAULT 0"}, {"project_code", "String DEFAULT ''"}, {"project_name", "String DEFAULT ''"},
 		{"department_id", "Int64 DEFAULT 0"}, {"department_code", "String DEFAULT ''"}, {"department_name", "String DEFAULT ''"},
 		{"actual_channel_id", "Int64 DEFAULT 0"},
+		{"quota_data_event_id", "String DEFAULT ''"}, {"quota_data_payload", "String DEFAULT ''"},
 		{"supplier_account_id", "Int64 DEFAULT 0"}, {"supplier_account_name", "String DEFAULT ''"}, {"procurement_currency", "String DEFAULT ''"}, {"usage_source", "String DEFAULT ''"},
 	} {
 		if err := LOG_DB.Exec("ALTER TABLE logs ADD COLUMN IF NOT EXISTS " + column.name + " " + column.definition).Error; err != nil {
