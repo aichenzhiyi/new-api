@@ -18,6 +18,9 @@ import (
 // action 的 params 填充。本地化展示文案在前端 i18n 模板中维护，本表是语言中立的
 // 英文基线——调用方因此无需在每个埋点处手写句子（避免与 params 重复书写同一份值）。
 var auditContentTemplates = map[string]string{
+	"credit_pool.create":        "Created credit pool (ID: ${id})",
+	"credit_pool.update":        "Updated credit pool (ID: ${id})",
+	"credit_pool.archive":       "Archived credit pool (ID: ${id})",
 	"project.usage.replay":      "Replayed retained usage aggregation records",
 	"token.rotate":              "Rotated API token (ID: ${id})",
 	"supplier_account.create":   "Created procurement account (ID: ${id})",

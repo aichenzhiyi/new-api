@@ -33,6 +33,11 @@ import (
 func modelManagementDB(t *testing.T, kind, dsn string) *gorm.DB {
 	t.Helper()
 	database, isolatedDSN := newAuditTestDatabase(t, kind, dsn)
+	// InitDB opens its own pool; release the fixture's initial connection so
+	// SQLite files can be removed on Windows after the replacement is closed.
+	initialConnection, err := database.DB()
+	require.NoError(t, err)
+	require.NoError(t, initialConnection.Close())
 	previousDB, previousLogDB := model.DB, model.LOG_DB
 	previousMain, previousLog := common.MainDatabaseType(), common.LogDatabaseType()
 	previousMaster, previousSQLite := common.IsMasterNode, common.SQLitePath

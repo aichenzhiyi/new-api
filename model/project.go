@@ -71,6 +71,22 @@ func deleteProjectForUser(userId, id int) (*Project, error) {
 		if members > 0 {
 			return common.NewMessage("Remove project account assignments before deleting the project")
 		}
+		if tx.Migrator().HasTable(&CreditPool{}) {
+			var pools []CreditPool
+			if err := lockForUpdate(tx).Select("id").Where("project_id = ?", id).Limit(1).Find(&pools).Error; err != nil {
+				return err
+			}
+			if len(pools) > 0 {
+				return common.NewMessage("Projects referenced by credit pools cannot be deleted")
+			}
+			var links []CreditPoolProject
+			if err := lockForUpdate(tx).Where("project_id = ?", id).Limit(1).Find(&links).Error; err != nil {
+				return err
+			}
+			if len(links) > 0 {
+				return common.NewMessage("Projects referenced by credit pools cannot be deleted")
+			}
+		}
 		if tx.Migrator().HasTable(&Token{}) {
 			var credentials []Token
 			if err := lockForUpdate(tx).Select("id").Where("project_id = ?", id).Limit(1).Find(&credentials).Error; err != nil {

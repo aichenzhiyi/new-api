@@ -540,7 +540,13 @@ func BatchInsertChannels(channels []Channel) error {
 }
 
 func BatchDeleteChannels(ids []int) (int64, error) {
-	if len(ids) == 0 {
+	return deleteChannels(ids, nil)
+}
+
+// Status-based deletion selects and locks candidates inside the same
+// transaction, so a concurrent enable cannot turn a candidate into a stale ID.
+func deleteChannels(ids []int, statuses []int64) (int64, error) {
+	if len(ids) == 0 && len(statuses) == 0 {
 		return 0, nil
 	}
 	// 使用事务 分批删除channel表和abilities表
@@ -548,8 +554,32 @@ func BatchDeleteChannels(ids []int) (int64, error) {
 	if tx.Error != nil {
 		return 0, tx.Error
 	}
+	if len(statuses) > 0 {
+		var candidates []Channel
+		if err := lockForUpdate(tx).Select("id").Where("status IN ?", statuses).Order("id").Find(&candidates).Error; err != nil {
+			tx.Rollback()
+			return 0, err
+		}
+		ids = make([]int, 0, len(candidates))
+		for _, candidate := range candidates {
+			ids = append(ids, candidate.Id)
+		}
+	} else {
+		ids = slices.Clone(ids)
+		slices.Sort(ids)
+		ids = slices.Compact(ids)
+	}
 	var deletedCount int64
 	for _, chunk := range lo.Chunk(ids, 200) {
+		var locked []Channel
+		if err := lockForUpdate(tx).Select("id").Where("id IN ?", chunk).Order("id").Find(&locked).Error; err != nil {
+			tx.Rollback()
+			return 0, err
+		}
+		if err := validatePoolChannelDeletion(tx, chunk); err != nil {
+			tx.Rollback()
+			return 0, err
+		}
 		result := tx.Where("id in (?)", chunk).Delete(&Channel{})
 		if result.Error != nil {
 			tx.Rollback()
@@ -687,13 +717,7 @@ func (channel *Channel) UpdateBalance(balance float64) {
 }
 
 func (channel *Channel) Delete() error {
-	var err error
-	err = DB.Delete(channel).Error
-	if err != nil {
-		return err
-	}
-	defer BumpSyncTopic(SyncTopicChannels)
-	err = channel.DeleteAbilities()
+	_, err := BatchDeleteChannels([]int{channel.Id})
 	return err
 }
 
@@ -1087,16 +1111,11 @@ func updateChannelUsedQuota(id int, quota int) {
 }
 
 func DeleteChannelByStatus(status int64) (int64, error) {
-	result := DB.Where("status = ?", status).Delete(&Channel{})
-	return result.RowsAffected, result.Error
+	return deleteChannels(nil, []int64{status})
 }
 
 func DeleteDisabledChannel() (int64, error) {
-	result := DB.Where("status = ? or status = ?", common.ChannelStatusAutoDisabled, common.ChannelStatusManuallyDisabled).Delete(&Channel{})
-	if result.Error == nil {
-		BumpSyncTopic(SyncTopicChannels)
-	}
-	return result.RowsAffected, result.Error
+	return deleteChannels(nil, []int64{common.ChannelStatusAutoDisabled, common.ChannelStatusManuallyDisabled})
 }
 
 func GetPaginatedTags(offset int, limit int) ([]*string, error) {

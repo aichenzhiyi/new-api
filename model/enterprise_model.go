@@ -165,6 +165,9 @@ func SaveSupplierAccount(userId int, account *SupplierAccount) (*SupplierAccount
 				return common.NewMessage("Unlink channels before changing the procurement vendor or currency")
 			}
 			before, account.CreatedTime = &old, old.CreatedTime
+			if err := validatePoolAccountChange(tx, account.Id, old.Currency != account.Currency || old.VendorId != account.VendorId, account.ChannelIds); err != nil {
+				return err
+			}
 		}
 		var duplicate int64
 		if err := tx.Model(&SupplierAccount{}).Where("code = ? AND id <> ?", account.Code, account.Id).Count(&duplicate).Error; err != nil {
@@ -219,6 +222,9 @@ func DeleteSupplierAccount(userId, id int) (*SupplierAccount, error) {
 			return common.NewMessage("Invalid parameters")
 		}
 		if err := tx.First(&before, id).Error; err != nil {
+			return err
+		}
+		if err := validatePoolAccountChange(tx, id, true, nil); err != nil {
 			return err
 		}
 		var count int64
@@ -282,6 +288,11 @@ func SaveEnterpriseModel(userId int, profile *EnterpriseModel) (*EnterpriseModel
 				return err
 			}
 			before, profile.CreatedTime = &old, old.CreatedTime
+			if old.Shared != profile.Shared || !slices.Equal(old.ProjectIds, profile.ProjectIds) {
+				if err := validatePoolModelReferences(tx, []int{profile.ModelId}); err != nil {
+					return err
+				}
+			}
 		}
 		profile.UpdatedTime = common.GetTimestamp()
 		if before == nil {
@@ -381,6 +392,9 @@ func DeleteEnterpriseModel(userId, modelId int) (*EnterpriseModel, error) {
 	var before EnterpriseModel
 	err := metadataTransaction(func(tx *gorm.DB) error {
 		if err := RequireEnterpriseAdmin(tx, userId); err != nil {
+			return err
+		}
+		if err := validatePoolModelReferences(tx, []int{modelId}); err != nil {
 			return err
 		}
 		if err := tx.First(&before, "model_id = ?", modelId).Error; err != nil {

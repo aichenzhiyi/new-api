@@ -26,6 +26,7 @@ import { Dialog } from '@/components/dialog'
 import { ErrorState } from '@/components/error-state'
 import { SectionPageLayout } from '@/components/layout'
 import { Button } from '@/components/ui/button'
+import { CreditPoolsButton } from '@/features/credit-pools/components/credit-pools-button'
 import { departmentsQueryKey, getDepartments } from '@/features/departments/api'
 import type { Department } from '@/features/departments/types'
 import { EnterpriseModels } from '@/features/enterprise-models/components/enterprise-models'
@@ -104,6 +105,7 @@ export function Projects() {
           {t('Project Management')}
         </SectionPageLayout.Title>
         <SectionPageLayout.Actions>
+          <CreditPoolsButton />
           <Button variant='outline' onClick={() => setStatisticsOpen(true)}>
             {t('Project Token statistics')}
           </Button>

@@ -301,6 +301,9 @@ func DeleteModelMetadata(ids []int, removeFromChannels, removePricing bool) (Mod
 	sort.Ints(modelIDs)
 	names := make(map[string]struct{}, len(modelIDs))
 	deleteRecords := func(tx *gorm.DB) error {
+		if err := validatePoolModelReferences(tx, modelIDs); err != nil {
+			return err
+		}
 		var records []Model
 		if err := lockForUpdate(tx).Where("id IN ?", modelIDs).Order("id").Find(&records).Error; err != nil {
 			return err

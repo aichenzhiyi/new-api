@@ -31,6 +31,7 @@ import {
 } from '@/components/data-table'
 import { ErrorState } from '@/components/error-state'
 import { Button } from '@/components/ui/button'
+import { CreditPoolsButton } from '@/features/credit-pools/components/credit-pools-button'
 import { formatTimestampToDate } from '@/lib/format'
 import { handleServerError } from '@/lib/handle-server-error'
 import { ROLE } from '@/lib/roles'
@@ -170,12 +171,15 @@ export function SupplierAccounts() {
         <p className='text-muted-foreground text-sm'>
           {t('Manage purchasing accounts and their channel associations.')}
         </p>
-        <Button
-          onClick={() => setEditor('new')}
-          disabled={!options.data || options.data.vendors.length === 0}
-        >
-          {t('Create procurement account')}
-        </Button>
+        <div className='flex flex-wrap gap-2'>
+          <CreditPoolsButton />
+          <Button
+            onClick={() => setEditor('new')}
+            disabled={!options.data || options.data.vendors.length === 0}
+          >
+            {t('Create procurement account')}
+          </Button>
+        </div>
       </div>
       <DataTablePage
         table={table}
